@@ -1,4 +1,4 @@
-/* بيتومكس — بوابة المصنع */
+/* أركوميكس — بوابة المصنع */
 (function () {
 const BM = window.BM, S = BM.store;
 const $ = s => document.querySelector(s);
@@ -106,7 +106,7 @@ function drawMap(m) {
   it.plants.forEach(p => { L.marker([p.lat, p.lng], { icon: mkIcon("plant", "مصنع") }).bindTooltip(esc(p.name)).addTo(m.layer); pts.push([p.lat, p.lng]); });
   it.sites.forEach(p => { L.marker([p.lat, p.lng], { icon: mkIcon("site", "الموقع") }).bindTooltip(esc(p.name)).addTo(m.layer); pts.push([p.lat, p.lng]); });
   it.trucks.forEach(x => {
-    if (x.t.track && x.t.track.length > 1) L.polyline(x.t.track, { color: "#FD7B00", weight: 4, opacity: .6 }).addTo(m.layer);
+    if (x.t.track && x.t.track.length > 1) L.polyline(x.t.track, { color: "#532E91", weight: 4, opacity: .6 }).addTo(m.layer);
     const dly = delayOf(x.t);
     L.marker([x.lat, x.lng], { icon: mkIcon(dly ? "truck late" : "truck", esc(veh(x.t.vehicleId).code) + (dly ? " +" + dly.min + "د" : "")), zIndexOffset: dly ? 1200 : 1000 }).bindTooltip(esc(etaTxt(etaInfo(x.t)) + (x.sim ? " (محاكاة تجريبية)" : ""))).addTo(m.layer);
     pts.push([x.lat, x.lng]);
@@ -120,13 +120,62 @@ function mountMaps() {
   els.forEach(el => {
     const map = window.L.map(el, { scrollWheelZoom: el.dataset.map === "exec" });
     window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
-    const m = { el, map, key: el.dataset.map, layer: window.L.layerGroup().addTo(map), fitted: false }; MAPS.push(m); drawMap(m);
+    const m = { el, map, key: el.dataset.map, layer: window.L.layerGroup().addTo(map), fitted: false }; MAPS.push(m); drawMap(m); simMount(m);
   });
 }
+/* محاكاة الأسطول (النسخة التجريبية فقط): 10 خلاطات تتحرك بين المصانع والمواقع على خريطة التشغيل والواجهة التنفيذية */
+const SIM_P1 = [24.4262, 39.5468], SIM_P2 = [23.9910, 39.0860], SIM_CYCLE = 240000;
+const SIMF = [
+  ["BM-111", SIM_P1, [24.4935, 39.6342], "فيلا سكنية — حي الملك فهد"],
+  ["BM-112", SIM_P1, [24.4705, 39.6105], "مبنى تجاري — طريق الملك عبدالله"],
+  ["BM-113", SIM_P1, [24.4290, 39.6280], "عمارة سكنية — العزيزية"],
+  ["BM-114", SIM_P1, [24.4400, 39.6170], "مجمع تجاري — قباء"],
+  ["BM-115", SIM_P1, [24.4700, 39.6550], "فلل — الحرة الشرقية"],
+  ["BM-116", SIM_P1, [24.5300, 39.5700], "مستودعات — العيون"],
+  ["BM-117", SIM_P1, [24.4950, 39.5850], "عمارة — سلطانة"],
+  ["BM-118", SIM_P1, [24.5050, 39.6700], "مدرسة — الخالدية"],
+  ["BM-119", SIM_P2, [24.0600, 39.1600], "مزرعة — وادي الفرع"],
+  ["BM-120", SIM_P2, [23.9500, 39.1500], "خزان مياه — جنوب وادي الفرع"]
+].map((r, i) => ({ code: r[0], a: r[1], b: r[2], site: r[3], off: i * 0.1, bend: (i % 2 ? 1 : -1) * (0.004 + 0.002 * (i % 3)) }));
+const SIMLBL = { loading: "تحميل", go: "في الطريق", pour: "يصب", back: "عائدة للمصنع" };
+const simPt = (tr, e) => [tr.a[0] + (tr.b[0] - tr.a[0]) * e + Math.sin(e * Math.PI) * tr.bend, tr.a[1] + (tr.b[1] - tr.a[1]) * e - Math.sin(e * Math.PI) * tr.bend * 0.6];
+function simState(tr, t) {
+  const ph = (t / SIM_CYCLE + tr.off) % 1; let k, st;
+  if (ph < .12) { k = 0; st = "loading"; } else if (ph < .45) { k = (ph - .12) / .33; st = "go"; }
+  else if (ph < .6) { k = 1; st = "pour"; } else if (ph < .93) { k = 1 - (ph - .6) / .33; st = "back"; } else { k = 0; st = "loading"; }
+  const e = k * k * (3 - 2 * k), q = simPt(tr, e);
+  return { lat: q[0], lng: q[1], st, min: st === "go" ? Math.max(1, Math.round((.45 - ph) * SIM_CYCLE / 60000 * 8)) : 0 };
+}
+function simMount(m) {
+  if (S.mode !== "demo" || !["live", "exec"].includes(m.key) || m.sim) return;
+  const L = window.L, pts = [];
+  m.sim = { layer: L.layerGroup().addTo(m.map), mk: [] };
+  [[SIM_P1, "المصنع الرئيسي — المدن الصناعية"], [SIM_P2, "محطة وادي الفرع"]].forEach(([p, n]) => { L.marker(p, { icon: mkIcon("plant", "مصنع") }).bindTooltip(n).addTo(m.sim.layer); pts.push(p); });
+  SIMF.forEach(tr => {
+    const path = []; for (let i = 0; i <= 24; i++) path.push(simPt(tr, i / 24));
+    L.polyline(path, { color: "#532E91", weight: 3, opacity: .28, dashArray: "6 8" }).addTo(m.sim.layer);
+    L.circleMarker(tr.b, { radius: 6, color: "#1D1D1F", weight: 2, fillColor: "#fff", fillOpacity: 1 }).bindTooltip(esc(tr.site)).addTo(m.sim.layer);
+    pts.push(tr.b);
+    const x = { tr, st: null, s: null };
+    x.mk = L.marker(tr.a, { icon: mkIcon("truck", tr.code), zIndexOffset: 900 })
+      .bindTooltip(() => { const s = x.s || {}; return esc(`${tr.code} · ${SIMLBL[s.st] || ""} · ${tr.site}${s.min ? " · يصل بعد " + s.min + " دقيقة" : ""} (محاكاة تجريبية)`); })
+      .addTo(m.sim.layer);
+    m.sim.mk.push(x);
+  });
+  m.map.fitBounds(pts.filter(p => p[0] > 24.3), { padding: [40, 40], maxZoom: 13, animate: false }); m.fitted = true;
+  simTick();
+}
+let SIMT = 0;
+function simTick() {
+  const t = Date.now();
+  MAPS.forEach(m => { if (!m.sim) return; m.sim.mk.forEach(x => { const s = simState(x.tr, t); x.s = s; x.mk.setLatLng([s.lat, s.lng]); if (s.st !== x.st) { x.st = s.st; x.mk.setIcon(mkIcon("truck sim s-" + s.st, x.tr.code)); } }); });
+}
+function simLoop() { if (MAPS.some(m => m.sim) && !document.hidden) simTick(); SIMT = setTimeout(() => requestAnimationFrame(simLoop), 60); }
+simLoop();
 function trackRows(ids) {
   const T = activeTickets(ids).concat(S.list("tickets").filter(t => t.status === "assigned" && ids.includes(t.orderId)));
   if (!T.length) return `<p class="empty">لا توجد شاحنات في الطريق الآن.</p>`;
-  return `<ul class="rows">${T.map(t => `<li><span><b>${esc(veh(t.vehicleId).code)}</b> · ${esc(t.no)} · ${num(t.qty, 1)}<small data-eta="${t.id}">${esc(etaTxt(etaInfo(t)))}</small></span><span class="chip" style="--c:${t.status === "assigned" ? "#8E8E93" : "#B85400"}">${esc(tkLabel(t))}</span></li>`).join("")}</ul>`;
+  return `<ul class="rows">${T.map(t => `<li><span><b>${esc(veh(t.vehicleId).code)}</b> · ${esc(t.no)} · ${num(t.qty, 1)}<small data-eta="${t.id}">${esc(etaTxt(etaInfo(t)))}</small></span><span class="chip" style="--c:${t.status === "assigned" ? "#8E8E93" : "#4A2883"}">${esc(tkLabel(t))}</span></li>`).join("")}</ul>`;
 }
 async function tickTracking() {
   if (!me || document.querySelector(".modal")) return;
@@ -163,7 +212,7 @@ function stopShare() { clearTimeout(flushT); if (BGW != null && BGeo) { BGeo.rem
 function startShare(t) {
   stopShare(); WATCH_T = t.id; lastSent = 0;
   if (BGeo) {
-    BGeo.addWatcher({ backgroundTitle: "بيتومكس — توصيل " + t.no, backgroundMessage: "يتم مشاركة موقع الشاحنة حتى الوصول للموقع", requestPermissions: true, stale: false, distanceFilter: 25 },
+    BGeo.addWatcher({ backgroundTitle: "أركوميكس — توصيل " + t.no, backgroundMessage: "يتم مشاركة موقع الشاحنة حتى الوصول للموقع", requestPermissions: true, stale: false, distanceFilter: 25 },
       (loc, err) => {
         if (err) { if (err.code === "NOT_AUTHORIZED") { toast("فعّل صلاحية الموقع للتطبيق من الإعدادات", true); BGeo.openSettings().catch(() => {}); } stopShare(); render(); return; }
         if (loc) onFix(loc.latitude, loc.longitude, loc.speed, loc.accuracy);
@@ -217,7 +266,7 @@ function navItems() {
   const N = [["exec", "الواجهة التنفيذية", "chart", "exec.view"], ["dashboard", "لوحة التحكم", "home", "dashboard"], ["orders", "الطلبات", "list", "orders.view_all"], ["new", "طلب جديد", "plus", "orders.create"],
     ["dispatch", "الجدولة والتوزيع", "cal", "orders.schedule"], ["dispatch", "الجدولة والتوزيع", "cal", "store.prepare"], ["qc", "الجودة والمختبر", "flask", "qc.record"],
     ["finance", "المالية", "wallet", "invoices.manage"], ["finance", "المالية", "wallet", "orders.approve_credit"], ["customers", "العملاء والمشاريع", "users", "customers.manage"],
-    ["catalog", "المنتجات والمخزون", "box", "catalog.manage"], ["fleet", "الأسطول والصيانة", "truck", "fleet.manage"], ["reports", "التقارير", "chart", "reports.view"],
+    ["catalog", "الدرجات والأسعار", "box", "catalog.manage"], ["fleet", "الأسطول والصيانة", "truck", "fleet.manage"], ["reports", "التقارير", "chart", "reports.view"],
     ["users", "المستخدمين والصلاحيات", "shield", "users.manage"], ["hr", "الموارد البشرية", "team", "hr.manage"], ["me", "خدماتي", "fp", "hr.self"], ["audit", "سجل التدقيق", "doc", "audit.view"], ["settings", "الإعدادات", "gear", "settings.manage"], ["driver", "حمولاتي", "wheel", "tickets.drive"]];
   const seen = new Set();
   return N.filter(n => can(n[3]) && !seen.has(n[0]) && seen.add(n[0]));
@@ -226,7 +275,7 @@ function shell(active, title, body, actions) {
   const nav = navItems().map(n => `<a href="#/${n[0]}" class="${n[0] === active ? "on" : ""}">${ic(n[2])}<span>${n[1]}</span></a>`).join("");
   return `<div class="shell">
   <aside class="side" id="side">
-    <a class="brand" href="index.html" title="الموقع العام"><svg width="110" height="35" viewBox="0 0 1128 362" role="img" aria-label="بيتومكس"><use href="#bm-logo" width="1128" height="551"/></svg></a>
+    <a class="brand" href="index.html" title="الموقع العام"><svg width="110" height="35" viewBox="0 0 1128 362" role="img" aria-label="أركوميكس"><use href="#bm-logo" width="1128" height="551"/></svg></a>
     <nav>${nav}</nav>
     <div class="who"><b>${esc(me.name)}</b><span>${esc(BM.ROLES[me.role])}${S.mode === "demo" ? " · تجريبي" : ""}</span><button class="ghost" data-act="logout">${ic("out", 18)}خروج</button></div>
   </aside>
@@ -264,15 +313,15 @@ function loginView() {
     const groups = {};
     S.list("users").filter(u => u.active).forEach(u => (groups[u.role] = groups[u.role] || []).push(u));
     return `<div class="login"><div class="lcard">
-      <svg width="170" height="55" viewBox="0 0 1128 362" role="img" aria-label="بيتومكس"><use href="#bm-logo" width="1128" height="551"/></svg>
-      <b class="demo-b">نموذج</b><h1>بوابة مصانع بيتومكس</h1><p class="mut">نسخة تجريبية: البيانات تُحفظ في متصفحك فقط. اختر حسابًا لتجربة النظام بصلاحياته.</p>
+      <svg width="170" height="55" viewBox="0 0 1128 362" role="img" aria-label="أركوميكس"><use href="#bm-logo" width="1128" height="551"/></svg>
+      <b class="demo-b">نموذج</b><h1>بوابة مصانع أركوميكس</h1><p class="mut">نسخة تجريبية: البيانات تُحفظ في متصفحك فقط. اختر حسابًا لتجربة النظام بصلاحياته.</p>
       <div class="roles">${Object.keys(BM.ROLES).filter(r => groups[r]).map(r => `<div class="rg"><h3>${esc(BM.ROLES[r])}</h3>${groups[r].map(u => `<button class="ru" data-act="demo-login" data-id="${u.id}">${esc(u.name)}</button>`).join("")}</div>`).join("")}</div>
       <p class="mut sm"><a href="index.html">العودة للموقع</a> · <button class="link" data-act="reset-demo">إعادة البيانات التجريبية</button></p>
     </div></div>`;
   }
   return `<div class="login"><div class="lcard narrow">
-    <svg width="170" height="55" viewBox="0 0 1128 362" role="img" aria-label="بيتومكس"><use href="#bm-logo" width="1128" height="551"/></svg>
-    <b class="demo-b">نموذج</b><h1>بوابة مصانع بيتومكس</h1>
+    <svg width="170" height="55" viewBox="0 0 1128 362" role="img" aria-label="أركوميكس"><use href="#bm-logo" width="1128" height="551"/></svg>
+    <b class="demo-b">نموذج</b><h1>بوابة مصانع أركوميكس</h1>
     <div class="tabs"><button class="on" data-act="tab-login">دخول</button><button data-act="tab-signup">حساب عميل جديد</button></div>
     <form id="lf" class="stack">${field("البريد الإلكتروني", inp("email", "", "email", 'autocomplete="email" required'))}${field("كلمة المرور", inp("password", "", "password", 'autocomplete="current-password" required'))}<div id="su" hidden>${field("الاسم أو اسم المنشأة", inp("name", ""))}${field("الجوال", inp("phone", "", "tel"))}</div><button class="btn pri wide">دخول</button><p class="err" id="lerr"></p></form>
     <p class="mut sm"><a href="index.html">العودة للموقع</a></p></div></div>`;
@@ -309,7 +358,7 @@ function dashboardView() {
   const steps = o => { const f = BM.FLOW[o.type], i = f.indexOf(o.status); return `<div class="mini">${f.map((s, k) => `<i class="${k <= i ? "on" : ""}" title="${esc(BM.STATUS[s][0])}"></i>`).join("")}</div>`; };
   const body = `
   <div class="kpis">${kpis.map(k => `<div class="kpi"><span>${k[0]}</span><b>${typeof k[1] === "number" ? num(k[1], 0) : k[1]}</b></div>`).join("")}</div>
-  ${(() => { const ids = L.map(o => o.id), T = S.list("tickets").filter(t => ids.includes(t.orderId) && ["loading", "departed", "arrived"].includes(t.status)); return T.length ? `<section class="card onway"><h2>${me.role === "customer" ? "في الطريق إليك" : "شاحنات في الطريق"}</h2><ul class="rows">${T.map(t => { const o = S.get("orders", t.orderId); return `<li><a href="#/order/${o.id}"><b>${esc(veh(t.vehicleId).code)} · ${esc(proj(o.projectId).name)}</b><small data-eta="${t.id}">${esc(etaTxt(etaInfo(t)))}</small></a><span class="chip" style="--c:#B85400">${esc(tkLabel(t))}</span></li>`; }).join("")}</ul></section>` : ""; })()}
+  ${(() => { const ids = L.map(o => o.id), T = S.list("tickets").filter(t => ids.includes(t.orderId) && ["loading", "departed", "arrived"].includes(t.status)); return T.length ? `<section class="card onway"><h2>${me.role === "customer" ? "في الطريق إليك" : "شاحنات في الطريق"}</h2><ul class="rows">${T.map(t => { const o = S.get("orders", t.orderId); return `<li><a href="#/order/${o.id}"><b>${esc(veh(t.vehicleId).code)} · ${esc(proj(o.projectId).name)}</b><small data-eta="${t.id}">${esc(etaTxt(etaInfo(t)))}</small></a><span class="chip" style="--c:#4A2883">${esc(tkLabel(t))}</span></li>`; }).join("")}</ul></section>` : ""; })()}
   ${me.role !== "customer" ? (() => { const AL = staffAlerts(); return AL.length ? `<section class="card alerts"><h2>${ic("bell", 18)} تنبيهات (${AL.length})</h2><ul class="rows">${AL.slice(0, 8).map(a => `<li><a href="${a[2]}"><b>${esc(a[1])}</b></a><i class="dot ${a[0]}"></i></li>`).join("")}</ul></section>` : ""; })() : (() => { const U = updatesFeed(L, 5); return U.length ? `<section class="card"><h2>${ic("bell", 18)} آخر التحديثات</h2><ul class="rows">${U.map(([o, h]) => `<li><a href="#/order/${o.id}"><b>${esc(o.no)} · ${esc(proj(o.projectId).name)}</b><small>${new Date(h.at).toLocaleString("ar-SA-u-ca-gregory-nu-latn", { dateStyle: "medium", timeStyle: "short" })}${h.note ? " · " + esc(h.note) : ""}</small></a>${chip(h.status)}</li>`).join("")}</ul></section>` : ""; })()}
   <div class="grid2">
     <section class="card"><h2>يحتاج إجراء منك</h2>${A.length ? `<ul class="rows">${A.slice(0, 8).map(([o, a]) => `<li><a href="#/order/${o.id}"><b>${esc(o.no)}</b> · ${esc(cust(o.customerId).name)}<small>${esc(mainProduct(o))}</small></a><span class="tag">${esc(a)}</span></li>`).join("")}</ul>` : `<p class="empty">لا يوجد شيء ينتظرك الآن.</p>`}</section>
@@ -331,7 +380,7 @@ function ordersView() {
   const body = `<div class="filters">
     <input type="search" placeholder="بحث برقم الطلب أو العميل أو المشروع" value="${esc(F.q)}" data-f="q">
     ${sel("st", [["", "كل الحالات"], ...Object.entries(BM.STATUS).map(([k, v]) => [k, v[0]])], F.st, 'data-f="st"')}
-    ${sel("type", [["", "كل الأنواع"], ["concrete", "خرسانة"], ["products", "منتجات أسمنتية"]], F.type, 'data-f="type"')}
+    ${sel("type", [["", "كل الأنواع"], ["concrete", "خرسانة"]], F.type, 'data-f="type"')}
   </div>
   <div class="card flush"><div class="scroll"><table class="tbl"><thead><tr><th>الطلب</th>${me.role !== "customer" ? "<th>العميل</th>" : ""}<th>المشروع</th><th>المنتج</th><th>التاريخ</th><th class="n">الإجمالي</th><th>الحالة</th></tr></thead>
   <tbody>${L.map(o => { const t = totals(o); return `<tr data-href="#/order/${o.id}"><td><a href="#/order/${o.id}"><b>${esc(o.no)}</b></a><small>${o.type === "concrete" ? "خرسانة" : "منتجات"}</small></td>${me.role !== "customer" ? `<td>${esc(cust(o.customerId).name)}</td>` : ""}<td>${esc(proj(o.projectId).name)}</td><td>${esc(mainProduct(o))}</td><td class="nw">${fmtDate(o.date)} ${esc(o.time || "")}</td><td class="n">${t.priced ? money(t.total) : "—"}</td><td>${chip(o.status)}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">لا توجد طلبات مطابقة.</td></tr>`}</tbody></table></div></div>`;
@@ -349,7 +398,7 @@ function newView() {
   const others = S.list("catalog").filter(p => p.cat !== "concrete" && p.cat !== "service" && p.active);
   const est = estimate();
   const body = `<form id="nof" class="card form" novalidate>
-    <div class="seg" role="radiogroup" aria-label="نوع الطلب"><button type="button" data-act="no-type" data-v="concrete" class="${NO.type === "concrete" ? "on" : ""}">خرسانة جاهزة</button><button type="button" data-act="no-type" data-v="products" class="${NO.type === "products" ? "on" : ""}">منتجات أسمنتية (بلوك، انترلوك، رمل…)</button></div>
+    <div class="seg" role="radiogroup" aria-label="نوع الطلب"><button type="button" data-act="no-type" data-v="concrete" class="${NO.type === "concrete" ? "on" : ""}">خرسانة جاهزة</button></div>
     <div class="g2">
       ${isC ? "" : field("العميل", sel("customerId", [["", "اختر العميل"], ...custs.map(c => [c.id, c.name])], NO.customerId, 'data-no required'))}
       ${field("المشروع / الموقع", `<div class="row">${sel("projectId", [["", projs.length ? "اختر المشروع" : "لا توجد مشاريع"], ...projs.map(p => [p.id, p.name])], NO.projectId, "data-no required")}<button type="button" class="btn ghost" data-act="add-project" ${NO.customerId ? "" : "disabled"}>+ مشروع</button></div>`)}
@@ -411,7 +460,7 @@ function orderView(id) {
   if (s === "invoiced" && can("invoices.manage") && inv) A.push(["pay", "تسجيل دفعة", "pri"]);
   if (["new", "quoted", "accepted", "credit_hold", "credit_ok"].includes(s) && (can("orders.cancel") || (isOwner && ["new", "quoted"].includes(s)))) A.push(["cancel", "إلغاء الطلب", "danger"]);
   if (["delivered", "invoiced", "paid", "cancelled", "rejected"].includes(s) && can("orders.create") && (isOwner || me.role !== "customer")) A.push(["reorder", "تكرار الطلب", "ghost"]);
-  const msg = `السلام عليكم ${c.name}،\nتحديث طلبكم ${o.no} لدى بيتومكس: ${BM.STATUS[s][0]}.\nالمشروع: ${p.name}\n${mainProduct(o)}\nالتاريخ: ${o.date} ${o.time || ""}`;
+  const msg = `السلام عليكم ${c.name}،\nتحديث طلبكم ${o.no} لدى أركوميكس: ${BM.STATUS[s][0]}.\nالمشروع: ${p.name}\n${mainProduct(o)}\nالتاريخ: ${o.date} ${o.time || ""}`;
   const waC = me.role !== "customer" ? wa(c.phone, msg) : null;
   const waCo = me.role === "customer" ? wa(co().whatsapp, `استفسار عن الطلب ${o.no}`) : null;
   const body = `
@@ -436,11 +485,11 @@ function orderView(id) {
     ${o.type === "concrete" && dq != null && tks.length ? `<div class="prog"><span>المسلّم ${num(dq, 1)} من ${num(orderedConcrete, 1)} م³</span><div class="bar"><i style="width:${Math.min(100, dq / (orderedConcrete || 1) * 100)}%"></i></div></div>` : ""}
     </section>
   </div>
-  ${tks.some(k => ACTIVE.includes(k.status) || k.status === "assigned") || (["scheduled", "in_progress", "shipped"].includes(s)) ? `<section class="card"><div class="h2row"><h2>تتبّع الشاحنات</h2>${me.role !== "customer" && c.phone ? `<a class="btn wa sm" target="_blank" rel="noopener" href="${wa(c.phone, "السلام عليكم " + c.name + "،\nتتبّع شاحنات طلبكم " + o.no + " مباشرة من بوابة بيتومكس:\n" + location.href.split("#")[0] + "#/order/" + o.id + (activeTickets([o.id]).map(t => "\n" + veh(t.vehicleId).code + ": " + etaTxt(etaInfo(t))).join("")))}">${ic("wa", 16)}أرسل رابط التتبّع للعميل</a>` : ""}</div>
+  ${tks.some(k => ACTIVE.includes(k.status) || k.status === "assigned") || (["scheduled", "in_progress", "shipped"].includes(s)) ? `<section class="card"><div class="h2row"><h2>تتبّع الشاحنات</h2>${me.role !== "customer" && c.phone ? `<a class="btn wa sm" target="_blank" rel="noopener" href="${wa(c.phone, "السلام عليكم " + c.name + "،\nتتبّع شاحنات طلبكم " + o.no + " مباشرة من بوابة أركوميكس:\n" + location.href.split("#")[0] + "#/order/" + o.id + (activeTickets([o.id]).map(t => "\n" + veh(t.vehicleId).code + ": " + etaTxt(etaInfo(t))).join("")))}">${ic("wa", 16)}أرسل رابط التتبّع للعميل</a>` : ""}</div>
     ${hasLL(p) ? `<div class="map" data-map="order:${o.id}"></div>` : `<p class="warn">موقع المشروع غير محدد على الخريطة. ${me.role === "customer" || can("customers.manage") ? `<button class="link" data-act="p-edit" data-id="${p.id}">حدّده الآن</button>` : ""}</p>`}
     ${trackRows([o.id])}${S.mode === "demo" ? `<p class="mut sm">في النسخة التجريبية تتحرك الشاحنة بمحاكاة. في التشغيل الفعلي يأتي الموقع من جوال السائق.</p>` : ""}</section>` : ""}
   ${tks.length ? `<section class="card"><h2>${o.type === "concrete" ? "الحمولات" : "الشحنات"} وسندات التسليم</h2><div class="scroll"><table class="tbl sm"><thead><tr><th>السند</th><th>المركبة</th><th>السائق</th><th class="n">الكمية</th><th>الحالة</th><th>الأوقات</th>${o.type === "concrete" ? "<th>الهبوط</th><th>ماء مضاف</th>" : ""}<th>المستلم</th><th></th></tr></thead><tbody>
-    ${tks.map(k => { const steps = BM.TICKET[o.type]; const lbl = (steps.find(x => x[0] === k.status) || [0, k.status])[1]; return `<tr><td><b>${esc(k.no)}</b></td><td>${esc(veh(k.vehicleId).code)}</td><td>${esc(user(k.driverId).name)}</td><td class="n nw">${num(k.qty, 1)}</td><td><span class="chip" style="--c:${k.status === "done" || k.status === "returned" ? "#1F8F4E" : k.status === "assigned" ? "#8E8E93" : "#B85400"}">${esc(lbl)}</span></td><td class="times">${steps.filter(x => k.times && k.times[x[0]]).map(x => `<span>${esc(x[1])} ${esc(k.times[x[0]])}</span>`).join("") || "—"}</td>${o.type === "concrete" ? `<td>${k.slump != null && k.slump !== "" ? esc(k.slump) + " مم" : "—"}</td><td>${k.water ? esc(k.water) + " لتر" : "—"}</td>` : ""}<td>${esc(k.receiver || "—")}</td><td class="nw">${can("qc.record") && o.type === "concrete" ? `<button class="btn ghost sm" data-act="t-slump" data-id="${k.id}">هبوط</button>` : ""}${can("tickets.manage") && k.status === "assigned" ? `<button class="btn ghost sm" data-act="t-del" data-id="${k.id}">حذف</button>` : ""}<button class="btn ghost sm" data-act="t-print" data-id="${k.id}">${ic("print", 16)}</button></td></tr>`; }).join("")}
+    ${tks.map(k => { const steps = BM.TICKET[o.type]; const lbl = (steps.find(x => x[0] === k.status) || [0, k.status])[1]; return `<tr><td><b>${esc(k.no)}</b></td><td>${esc(veh(k.vehicleId).code)}</td><td>${esc(user(k.driverId).name)}</td><td class="n nw">${num(k.qty, 1)}</td><td><span class="chip" style="--c:${k.status === "done" || k.status === "returned" ? "#1F8F4E" : k.status === "assigned" ? "#8E8E93" : "#4A2883"}">${esc(lbl)}</span></td><td class="times">${steps.filter(x => k.times && k.times[x[0]]).map(x => `<span>${esc(x[1])} ${esc(k.times[x[0]])}</span>`).join("") || "—"}</td>${o.type === "concrete" ? `<td>${k.slump != null && k.slump !== "" ? esc(k.slump) + " مم" : "—"}</td><td>${k.water ? esc(k.water) + " لتر" : "—"}</td>` : ""}<td>${esc(k.receiver || "—")}</td><td class="nw">${can("qc.record") && o.type === "concrete" ? `<button class="btn ghost sm" data-act="t-slump" data-id="${k.id}">هبوط</button>` : ""}${can("tickets.manage") && k.status === "assigned" ? `<button class="btn ghost sm" data-act="t-del" data-id="${k.id}">حذف</button>` : ""}<button class="btn ghost sm" data-act="t-print" data-id="${k.id}">${ic("print", 16)}</button></td></tr>`; }).join("")}
   </tbody></table></div></section>` : ""}
   ${o.type === "concrete" && (smp.length || can("qc.record")) ? `<section class="card"><div class="h2row"><h2>الجودة — عينات المكعبات</h2><div class="acts">${smp.some(x => x.r28 != null) ? `<button class="btn ghost sm" data-act="q-cert" data-id="${o.id}">${ic("print", 16)} شهادة الجودة</button>` : ""}${can("qc.record") && tks.length ? `<button class="btn ghost sm" data-act="s-new" data-id="${o.id}">+ عينة</button>` : ""}</div></div>${smp.length ? sampleTable(smp) : `<p class="empty">لا توجد عينات بعد.</p>`}</section>` : ""}
   ${inv ? `<section class="card"><div class="h2row"><h2>الفاتورة ${esc(inv.no)}</h2><button class="btn ghost sm" data-act="i-print" data-id="${inv.id}">${ic("print", 16)} طباعة</button></div><div class="tot"><span>الإجمالي</span><b>${money(inv.total)}</b><span>المدفوع</span><b>${money(inv.paid || 0)}</b><span class="big">المتبقي</span><b class="big">${money(inv.total - (inv.paid || 0))}</b></div><p class="mut">تاريخ الاستحقاق: ${fmtDate(inv.due)}</p></section>` : ""}
@@ -529,10 +578,10 @@ function driverView() {
   const open = mine.filter(t => { const o = S.get("orders", t.orderId); return o && !["returned"].includes(t.status) && !(o.type === "products" && t.status === "done"); });
   const doneToday = mine.filter(t => !open.includes(t) && (S.get("orders", t.orderId) || {}).date === BM.today());
   const card = t => { const o = S.get("orders", t.orderId), p = proj(o.projectId), steps = BM.TICKET[o.type], i = steps.findIndex(x => x[0] === t.status), nx = steps[i + 1];
-    return `<article class="dcard"><div class="dtop"><b>${esc(t.no)}</b><span class="chip" style="--c:#B85400">${esc(steps[i] ? steps[i][1] : t.status)}</span></div>
+    return `<article class="dcard"><div class="dtop"><b>${esc(t.no)}</b><span class="chip" style="--c:#4A2883">${esc(steps[i] ? steps[i][1] : t.status)}</span></div>
     <h3>${esc(p.name)}</h3><p class="mut">${esc(cust(o.customerId).name)} · ${fmtDate(o.date)} ${esc(o.time || "")}</p>
     <p><b>${num(t.qty, 1)}</b> ${o.type === "concrete" ? "م³ — " + esc(mainProduct(o).split(" · ")[0]) : "— " + esc(o.items.map(x => prod(x.productId).name).join("، "))}${o.type === "concrete" ? " · " + esc(veh(t.vehicleId).code) : ""}</p>
-    <div class="dlinks">${p.phone ? `<a class="btn ghost" href="tel:${esc(p.phone)}">${ic("phone", 18)}الموقع</a><a class="btn ghost" href="${wa(p.phone, "السلام عليكم، سائق بيتومكس — السند " + t.no + ": " + (nx ? nx[1] : ""))}" target="_blank" rel="noopener">${ic("wa", 18)}واتساب</a>` : ""}${p.map ? `<a class="btn ghost" href="${esc(p.map)}" target="_blank" rel="noopener">${ic("pin", 18)}الخريطة</a>` : ""}</div>
+    <div class="dlinks">${p.phone ? `<a class="btn ghost" href="tel:${esc(p.phone)}">${ic("phone", 18)}الموقع</a><a class="btn ghost" href="${wa(p.phone, "السلام عليكم، سائق أركوميكس — السند " + t.no + ": " + (nx ? nx[1] : ""))}" target="_blank" rel="noopener">${ic("wa", 18)}واتساب</a>` : ""}${p.map ? `<a class="btn ghost" href="${esc(p.map)}" target="_blank" rel="noopener">${ic("pin", 18)}الخريطة</a>` : ""}</div>
     ${t.status === "departed" ? `<div class="share ${WATCH_T === t.id ? "on" : ""}"><b>${WATCH_T === t.id ? "مشاركة الموقع مفعّلة" : "مشاركة الموقع متوقفة"}</b><small data-share="${t.id}">${WATCH_T === t.id ? (NATIVE ? "يعمل في الخلفية حتى والشاشة مقفلة" : "خلّ هذه الصفحة مفتوحة أثناء القيادة") : "فعّلها ليتابعك المصنع والعميل"}</small>${WATCH_T === t.id ? "" : `<button class="btn ghost sm" data-act="share-on" data-id="${t.id}">تفعيل</button>`}</div><p class="eta" data-eta="${t.id}">${esc(etaTxt(etaInfo(t)))}</p>` : ""}
     ${nx && (t.driverId === me.id || can("tickets.manage")) ? `<button class="btn pri big" data-act="t-next" data-id="${t.id}">${esc(nx[1])}</button>` : ""}
     <a class="more" href="#/order/${o.id}">تفاصيل الطلب</a></article>`; };
@@ -579,7 +628,7 @@ function dispatchView() {
 function qcView() {
   const smp = S.list("samples").slice().reverse();
   const pending = smp.filter(s => s.r28 == null), fails = smp.filter(s => s.r28 != null && s.r28 < s.fc);
-  const body = `<div class="kpis"><div class="kpi"><span>اختبارات مستحقة</span><b style="color:${testsDue().length ? "#B85400" : "inherit"}">${testsDue().length}</b></div><div class="kpi"><span>عينات بانتظار النتائج</span><b>${pending.length}</b></div><div class="kpi"><span>عينات غير مطابقة</span><b style="color:${fails.length ? "#D70015" : "inherit"}">${fails.length}</b></div><div class="kpi"><span>إجمالي العينات</span><b>${smp.length}</b></div></div>
+  const body = `<div class="kpis"><div class="kpi"><span>اختبارات مستحقة</span><b style="color:${testsDue().length ? "#4A2883" : "inherit"}">${testsDue().length}</b></div><div class="kpi"><span>عينات بانتظار النتائج</span><b>${pending.length}</b></div><div class="kpi"><span>عينات غير مطابقة</span><b style="color:${fails.length ? "#D70015" : "inherit"}">${fails.length}</b></div><div class="kpi"><span>إجمالي العينات</span><b>${smp.length}</b></div></div>
   ${(() => { const D = testsDue(); return D.length ? `<section class="card alerts"><h2>${ic("bell", 18)} اختبارات مستحقة الآن (${D.length})</h2><ul class="rows">${D.map(([x, d]) => `<li><a href="#/order/${x.orderId}"><b>كسر مكعبات ${d} يوم — ${esc((S.get("orders", x.orderId) || {}).no || "")}</b><small>صُبّت ${fmtDate(x.cast)} · ${esc(x.cubes)} مكعبات</small></a><button class="btn ghost sm" data-act="s-edit" data-id="${x.id}">إدخال النتيجة</button></li>`).join("")}</ul></section>` : ""; })()}
   <section class="card"><h2>سجل العينات</h2>${smp.length ? sampleTable(smp) : `<p class="empty">لا توجد عينات.</p>`}</section>
   <p class="mut sm">تُضاف العينات من صفحة الطلب بعد تحميل الحمولة. الحكم: نتيجة ٢٨ يوم ≥ المقاومة المطلوبة للدرجة.</p>`;
@@ -714,11 +763,11 @@ function reportsView() {
   const body = `<div class="filters">${sel("rd", [[7, "آخر 7 أيام"], [30, "آخر 30 يومًا"], [90, "آخر 90 يومًا"]], RD, 'data-act-change="rd"')}${can("backup.manage") || can("reports.view") ? `<span class="sp"></span><button class="btn ghost" data-act="csv" data-v="orders">${ic("down", 18)}الطلبات CSV</button><button class="btn ghost" data-act="csv" data-v="invoices">${ic("down", 18)}الفواتير CSV</button><button class="btn ghost" data-act="csv" data-v="tickets">${ic("down", 18)}الحمولات CSV</button><button class="btn pri" data-act="rep-pdf">${ic("print", 18)}تقرير PDF</button>` : ""}</div>
   <div class="kpis"><div class="kpi"><span>الوصول في الموعد (±15 د)</span><b>${K.onTime == null ? "—" : K.onTime + "٪"}</b><small class="mut">${K.measured} صبّة مقاسة</small></div><div class="kpi"><span>متوسط دورة الحمولة</span><b>${K.cycle == null ? "—" : K.cycle + " د"}</b><small class="mut">من التحميل حتى العودة</small></div><div class="kpi"><span>نسبة الإلغاء والرفض</span><b>${K.cancel}٪</b></div><div class="kpi"><span>مركبات تحتاج انتباه</span><b>${S.list("vehicles").filter(v => vehAlerts(v).length).length}</b></div></div>
   <div class="kpis"><div class="kpi"><span>خرسانة مسلّمة (م³)</span><b>${num(totVol, 1)}</b></div><div class="kpi"><span>المفوتر</span><b>${money(rev)}</b></div><div class="kpi"><span>المحصّل</span><b>${money(col)}</b></div><div class="kpi"><span>نسبة التحصيل</span><b>${rev ? Math.round(col / rev * 100) : 0}٪</b></div></div>
-  <div class="grid2"><section class="card"><h2>الخرسانة المسلّمة يوميًا (م³)</h2>${lineChart("lc-vol", days, [{ name: "م³", color: "#FD7B00", values: vol, fmt: v => num(v, 1) + " م³" }])}</section>
+  <div class="grid2"><section class="card"><h2>الخرسانة المسلّمة يوميًا (م³)</h2>${lineChart("lc-vol", days, [{ name: "م³", color: "#532E91", values: vol, fmt: v => num(v, 1) + " م³" }])}</section>
   <section class="card"><h2>المفوتر والمحصّل يوميًا</h2>${lineChart("lc-rev", days, [{ name: "المفوتر", color: "#0071E3", values: days.map(d => I.filter(i => i.date === d).reduce((s, i) => s + i.total, 0)), fmt: money }, { name: "المحصّل", color: "#1F8F4E", values: days.map(d => S.list("payments").filter(p => p.date === d).reduce((s, p) => s + (+p.amount || 0), 0)), fmt: money }])}</section></div>
   <div class="grid2"><section class="card"><h2>أعلى العملاء (مفوتر)</h2>${top.length ? top.map(([id, v]) => `<div class="hb"><span>${esc(cust(id).name)}</span><div class="bar"><i style="width:${v / tmx * 100}%"></i></div><b>${money(v)}</b></div>`).join("") : `<p class="empty">لا توجد بيانات.</p>`}</section>
   <section class="card"><h2>الطلبات حسب الحالة</h2><div class="dwrap">${donut("d-st", Object.entries(st).map(([k, v]) => ({ label: BM.STATUS[k][0], value: v, color: BM.STATUS[k][1] })), O.length, "طلب")}</div></section></div>
-  <section class="card"><h2>المنتجات الأسمنتية المسلّمة</h2>${Object.keys(prodQty).length ? Object.entries(prodQty).map(([id, q]) => `<div class="hb"><span>${esc(prod(id).name)}</span><div class="bar"><i style="width:100%"></i></div><b>${num(q, 0)} ${esc(prod(id).unit)}</b></div>`).join("") : `<p class="empty">لا توجد تسليمات في الفترة.</p>`}</section>`;
+  `;
   return shell("reports", "التقارير", body);
 }
 
@@ -1024,7 +1073,7 @@ function watchDelays() {
     SEEN.add(t.id + ":" + d.why);
     const o = S.get("orders", t.orderId), msg = `${veh(t.vehicleId).code} — ${d.why} (${d.min} د) · ${proj(o.projectId).name}`;
     toast("⚠ " + msg, true);
-    try { if (window.Notification && Notification.permission === "granted") new Notification("تأخير شاحنة — بيتومكس", { body: msg, tag: t.id }); } catch (_) {}
+    try { if (window.Notification && Notification.permission === "granted") new Notification("تأخير شاحنة — أركوميكس", { body: msg, tag: t.id }); } catch (_) {}
   });
   if (fresh.length && SOUND) beep();
   sessionStorage.setItem("bm-dl", JSON.stringify([...SEEN]));
@@ -1148,8 +1197,8 @@ function countUp(root) {
 /* =================== الموارد البشرية =================== */
 const RT = { leave: ["إجازة", "cal", "سنوية، مرضية، اضطرارية وغيرها"], permission: ["استئذان", "clock", "خروج مؤقت خلال الدوام"], correction: ["تعديل حضور", "fp", "نسيت البصمة أو خطأ في الوقت"], salary_cert: ["تعريف بالراتب", "doc", "للبنك أو جهة حكومية"], experience: ["شهادة خبرة", "doc", "خطاب رسمي بمدة الخدمة"], advance: ["سلفة", "wallet", "تُخصم على أقساط"], other: ["طلب آخر", "list", "أي طلب إداري"] };
 const LT = { annual: "سنوية", sick: "مرضية", emergency: "اضطرارية", unpaid: "بدون راتب", marriage: "زواج", bereavement: "وفاة", newborn: "مولود" };
-const RS = { pending: ["قيد المراجعة", "#B85400"], approved: ["معتمد", "#1F8F4E"], rejected: ["مرفوض", "#D70015"], cancelled: ["ملغي", "#8E8E93"] };
-const DS = { present: ["حاضر", "#1F8F4E"], late: ["متأخر", "#B85400"], absent: ["غائب", "#D70015"], leave: ["إجازة", "#0071E3"], off: ["عطلة", "#C7C7CC"], pending: ["لم يسجل بعد", "#8E8E93"], future: ["", "#F2F2F5"] };
+const RS = { pending: ["قيد المراجعة", "#4A2883"], approved: ["معتمد", "#1F8F4E"], rejected: ["مرفوض", "#D70015"], cancelled: ["ملغي", "#8E8E93"] };
+const DS = { present: ["حاضر", "#1F8F4E"], late: ["متأخر", "#4A2883"], absent: ["غائب", "#D70015"], leave: ["إجازة", "#0071E3"], off: ["عطلة", "#C7C7CC"], pending: ["لم يسجل بعد", "#8E8E93"], future: ["", "#F2F2F5"] };
 const rchip = s => `<span class="chip" style="--c:${RS[s][1]}">${RS[s][0]}</span>`;
 const dchip = s => `<span class="chip" style="--c:${DS[s][1]}">${DS[s][0]}</span>`;
 const staffUsers = () => S.list("users").filter(u => u.active && u.role !== "customer");
@@ -1277,7 +1326,7 @@ function hrView() {
   if (HT === "today") {
     const S0 = {}; U.forEach(u => { const s = dayStatus(u.id, td); S0[s] = (S0[s] || 0) + 1; });
     const parts = ["present", "late", "absent", "leave", "pending"].map(s => ({ label: DS[s][0], value: S0[s] || 0, color: DS[s][1] }));
-    inner = `<div class="kpis"><div class="kpi"><span>حاضرون</span><b>${(S0.present || 0) + (S0.late || 0)}</b><small class="mut">من ${U.length} موظف</small></div><div class="kpi"><span>متأخرون</span><b style="color:#B85400">${S0.late || 0}</b></div><div class="kpi"><span>غائبون</span><b style="color:#D70015">${S0.absent || 0}</b></div><div class="kpi"><span>في إجازة</span><b style="color:#0071E3">${S0.leave || 0}</b></div></div>
+    inner = `<div class="kpis"><div class="kpi"><span>حاضرون</span><b>${(S0.present || 0) + (S0.late || 0)}</b><small class="mut">من ${U.length} موظف</small></div><div class="kpi"><span>متأخرون</span><b style="color:#4A2883">${S0.late || 0}</b></div><div class="kpi"><span>غائبون</span><b style="color:#D70015">${S0.absent || 0}</b></div><div class="kpi"><span>في إجازة</span><b style="color:#0071E3">${S0.leave || 0}</b></div></div>
     <div class="grid2 r12"><section class="card"><h2>توزيع حضور اليوم</h2><div class="dwrap">${donut("d-att", parts, (S0.present || 0) + (S0.late || 0), "حاضر")}</div></section>
     <section class="card flush"><h2 class="pad">سجل اليوم — ${fmtDate(td)}</h2><div class="scroll"><table class="tbl"><thead><tr><th>الموظف</th><th>الدخول</th><th>الخروج</th><th>المدة</th><th>الحالة</th></tr></thead><tbody>${U.map(u => { const a = attOf(u.id, td), s = dayStatus(u.id, td); return `<tr><td><b>${esc(u.name)}</b><small>${esc(u.title || BM.ROLES[u.role])} · ${esc(u.dept || "")}</small></td><td class="nw">${a ? hm(new Date(a.in)) : "—"}${a && a.inLoc ? ` <a class="mut" target="_blank" rel="noopener" href="https://maps.google.com/?q=${a.inLoc.lat},${a.inLoc.lng}" title="موقع البصمة">${ic("pin", 14)}</a>` : ""}${s === "late" ? `<small class="warnc">+${lateMin(a)} د</small>` : ""}</td><td class="nw">${a && a.out ? hm(new Date(a.out)) : noOut(a) ? `<small class="warnc">لم يسجل خروج</small>` : "—"}</td><td class="nw">${a ? hmDur(workMin(a)) : "—"}</td><td>${dchip(s)}</td></tr>`; }).join("")}</tbody></table></div></section></div>`;
   }
@@ -1291,7 +1340,7 @@ function hrView() {
     const ym = HM || td.slice(0, 7), months = [0, 1, 2].map(k => { const x = new Date(td + "T12:00"); x.setDate(1); x.setMonth(x.getMonth() - k); return x.toISOString().slice(0, 7); });
     const rows = U.map(u => [u, monthStats(u.id, ym)]);
     inner = `<div class="filters">${sel("hm", months.map(m => [m, new Date(m + "-15").toLocaleDateString("ar-SA-u-ca-gregory-nu-latn", { month: "long", year: "numeric" })]), ym, 'data-act-change="hm"')}<span class="sp"></span><button class="btn ghost" data-act="hr-csv">${ic("down", 18)}Excel (CSV)</button><button class="btn pri" data-act="hr-pdf">${ic("print", 18)}تقرير PDF</button></div>
-    <div class="card flush"><div class="scroll"><table class="tbl"><thead><tr><th>الموظف</th><th class="n">أيام العمل</th><th class="n">حضور</th><th class="n">تأخير</th><th class="n">دقائق التأخير</th><th class="n">غياب</th><th class="n">إجازة</th><th class="n">الساعات</th><th>الالتزام</th></tr></thead><tbody>${rows.map(([u, s]) => { const pc = s.work ? Math.round((s.present - s.late) / s.work * 100) : 0; return `<tr><td><b>${esc(u.name)}</b><small>${esc(u.dept || "")}</small></td><td class="n">${s.work}</td><td class="n">${s.present}</td><td class="n ${s.late ? "warnc" : ""}">${s.late}</td><td class="n">${s.lateMin}</td><td class="n ${s.absent ? "bad" : ""}">${s.absent}</td><td class="n">${s.leave}</td><td class="n">${(s.min / 60).toFixed(1)}</td><td style="min-width:120px"><div class="prog sm"><span>${pc}٪</span><div class="bar"><i style="width:${pc}%;background:${pc >= 90 ? "#1F8F4E" : pc >= 75 ? "#B85400" : "#D70015"}"></i></div></div></td></tr>`; }).join("")}</tbody></table></div></div>`;
+    <div class="card flush"><div class="scroll"><table class="tbl"><thead><tr><th>الموظف</th><th class="n">أيام العمل</th><th class="n">حضور</th><th class="n">تأخير</th><th class="n">دقائق التأخير</th><th class="n">غياب</th><th class="n">إجازة</th><th class="n">الساعات</th><th>الالتزام</th></tr></thead><tbody>${rows.map(([u, s]) => { const pc = s.work ? Math.round((s.present - s.late) / s.work * 100) : 0; return `<tr><td><b>${esc(u.name)}</b><small>${esc(u.dept || "")}</small></td><td class="n">${s.work}</td><td class="n">${s.present}</td><td class="n ${s.late ? "warnc" : ""}">${s.late}</td><td class="n">${s.lateMin}</td><td class="n ${s.absent ? "bad" : ""}">${s.absent}</td><td class="n">${s.leave}</td><td class="n">${(s.min / 60).toFixed(1)}</td><td style="min-width:120px"><div class="prog sm"><span>${pc}٪</span><div class="bar"><i style="width:${pc}%;background:${pc >= 90 ? "#1F8F4E" : pc >= 75 ? "#4A2883" : "#D70015"}"></i></div></div></td></tr>`; }).join("")}</tbody></table></div></div>`;
   }
   const body = `<div class="tabs">${tabs.map(t => `<button class="${HT === t[0] ? "on" : ""}" data-act="ht" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>${inner}`;
   return shell("hr", "الموارد البشرية", body);
