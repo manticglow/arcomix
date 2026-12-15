@@ -10,19 +10,19 @@
     '#bm-lock .sd{display:flex;align-items:center;gap:12px}#bm-lock .sd svg{width:54px;height:51px}#bm-lock .sd div{display:flex;flex-direction:column;align-items:center;line-height:1.1}' +
     '#bm-lock .sd b{font-family:BMMarcellus,Georgia,serif;font-weight:400;font-size:26px;letter-spacing:6px;color:#1D1D1F;direction:ltr}#bm-lock .sd span{font-size:12px;color:#6E6E73;margin-top:4px}' +
     '#bm-lock .dv{width:48px;height:2px;background:#B8935A;border-radius:2px;display:block}' +
-    '#bm-lock .ic{width:64px;height:64px;border-radius:50%;background:#FFF1E3;color:#FD7B00;display:grid;place-items:center;margin-top:6px}' +
+    '#bm-lock .ic{width:64px;height:64px;border-radius:50%;background:#FFF1E3;color:#532E91;display:grid;place-items:center;margin-top:6px}' +
     '#bm-lock h1{font-size:22px;font-weight:800;line-height:1.5;margin:0;color:#1D1D1F}#bm-lock p{color:#6E6E73;line-height:1.8;margin:0;font-size:15px}' +
     '#bm-lock a{display:inline-flex;align-items:center;gap:8px;background:#25D366;color:#fff;text-decoration:none;font-weight:700;padding:14px 22px;border-radius:999px;font-size:16px;margin-top:6px}';
   var st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
-  document.title = "انتهت فترة الاطلاع — بيتومكس";
+  document.title = "انتهت فترة الاطلاع — أركوميكس";
   function show() {
     if (document.getElementById("bm-lock")) return;
     var d = document.createElement("div"); d.id = "bm-lock";
     d.innerHTML = '<div class="c"><div class="sd"><svg viewBox="0 0 232 220" aria-hidden="true"><g transform="translate(4,10)" fill-rule="evenodd" fill="#B8935A"><path d="M 50 40 C 80 18 132 18 158 30 C 174 38 180 52 180 72 L 180 90 C 178 100 172 106 160 110 L 146 118 C 130 126 110 126 94 122 C 74 118 58 130 48 148 C 40 164 32 186 28 200 L 10 200 L 6 184 C 4 140 10 90 26 62 C 32 52 40 46 50 40 Z M 143.5 62 A 5.5 5.5 0 1 0 132.5 62 A 5.5 5.5 0 1 0 143.5 62 Z"/><path d="M 158 68 C 188 74 214 88 224 112 L 216 106 C 202 100 180 102 162 104 L 150 116 Z"/></g></svg><div><b>SHAHEEN</b><span>شاهين ديزاين</span></div></div><i class="dv"></i>' +
-      '<svg width="120" height="38" viewBox="0 0 1128 362" role="img" aria-label="بيتومكس"><use href="#bm-logo" width="1128" height="551"/></svg>' +
+      '<svg width="120" height="38" viewBox="0 0 1128 362" role="img" aria-label="أركوميكس"><use href="#bm-logo" width="1128" height="551"/></svg>' +
       '<span class="ic"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>' +
-      '<h1>تم الانتهاء من الاطلاع على النسخة التجريبية</h1><p>شكرًا لاهتمامكم بنظام بيتومكس. لتفعيل النظام أو الاستفسار، فضلًا التواصل معنا عبر واتساب.</p>' +
-      '<a target="_blank" rel="noopener" href="https://wa.me/' + WA + '?text=' + encodeURIComponent("السلام عليكم، أرغب بمتابعة نظام بيتومكس") + '">' +
+      '<h1>تم الانتهاء من الاطلاع على النسخة التجريبية</h1><p>شكرًا لاهتمامكم بنظام أركوميكس. لتفعيل النظام أو الاستفسار، فضلًا التواصل معنا عبر واتساب.</p>' +
+      '<a target="_blank" rel="noopener" href="https://wa.me/' + WA + '?text=' + encodeURIComponent("السلام عليكم، أرغب بمتابعة نظام أركوميكس") + '">' +
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21l1.6-4.7A8.5 8.5 0 1 1 8 19.7z"/></svg>تواصل واتساب ' + PHONE + '</a></div>';
     document.body.appendChild(d);
   }
